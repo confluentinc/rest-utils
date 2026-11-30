@@ -19,6 +19,7 @@ package io.confluent.rest;
 import com.google.common.annotations.VisibleForTesting;
 import io.spiffe.provider.SpiffeKeyManagerFactory;
 import io.spiffe.provider.SpiffeSslContextFactory;
+import io.spiffe.provider.SpiffeTrustManager;
 import io.spiffe.provider.SpiffeTrustManagerFactory;
 import io.spiffe.workloadapi.X509Source;
 import org.apache.kafka.common.config.ConfigException;
@@ -332,7 +333,7 @@ public final class SslFactory {
           log.warn("SPIRE validation is enabled but no X509Source was provided; skipping it");
         } else {
           spireTrustManager = new SpireSpiffeAllowlistTrustManager(
-              spiffeTrustManager(x509Source),
+              new SpiffeTrustManager(x509Source), // accepts any SPIFFE ID
               x509Source,
               compilePatterns(sslConfig.getAcceptedSpiffeIdPatterns()),
               metricsSupplier,
@@ -350,16 +351,6 @@ public final class SslFactory {
         };
       }
     };
-  }
-
-  private static X509ExtendedTrustManager spiffeTrustManager(X509Source x509Source) {
-    for (TrustManager tm :
-        new SpiffeTrustManagerFactory().engineGetTrustManagersAcceptAnySpiffeId(x509Source)) {
-      if (tm instanceof X509ExtendedTrustManager) {
-        return (X509ExtendedTrustManager) tm;
-      }
-    }
-    throw new IllegalStateException("No X509ExtendedTrustManager from SpiffeTrustManagerFactory");
   }
 
   // Compile the accepted-SPIFFE-ID regex allowlist once at startup (not per handshake). Empty or
