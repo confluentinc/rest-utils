@@ -159,7 +159,12 @@ public final class SslFactory {
      * certificates are replaced seamlessly.
      * 
      */
-    if (sslConfig.getIsSpireEnabled()) {
+    if (sslConfig.getIsSpireServersideValidationEnabled()) {
+      validateSpireWithServerCertFallbackConfig(sslConfig);
+      log.info("SPIRE with server-cert fallback SSL mode enabled");
+      sslContextFactory = createSpireWithServerCertFallbackServer(
+          sslConfig, x509Source, metricsSupplier, metricsTagsSupplier);
+    } else if (sslConfig.getIsSpireEnabled()) {
       if (sslConfig.getIsSpireTrustOnlyEnabled()) {
         validateSpireTrustOnlyConfig(sslConfig);
         log.info("SPIRE trust-only SSL mode enabled");
@@ -287,6 +292,74 @@ public final class SslFactory {
               + "non-SPIFFE client certificate is not validated at all, so requiring a "
               + "client certificate would accept any certificate without verifying it.");
     }
+  }
+
+  private static void validateSpireWithServerCertFallbackConfig(SslConfig sslConfig) {
+    if (sslConfig.getIsSpireEnabled()) {
+      throw new ConfigException(
+          RestConfig.SSL_SPIRE_SERVERSIDE_VALIDATION_ENABLED_CONFIG + " cannot be combined with "
+              + RestConfig.SSL_SPIRE_ENABLED_CONFIG + ".");
+    }
+    if (sslConfig.getKeyStorePath().isEmpty()) {
+      throw new ConfigException(
+          RestConfig.SSL_KEYSTORE_LOCATION_CONFIG + " must be set when "
+              + RestConfig.SSL_SPIRE_SERVERSIDE_VALIDATION_ENABLED_CONFIG + " is enabled.");
+    }
+    if (sslConfig.getIsUseServerCertForClientAuthEnabled()
+        && sslConfig.getServerCertSanSuffixes().isEmpty()) {
+      throw new ConfigException(
+          RestConfig.SSL_MTLS_SERVER_CERT_SAN_SUFFIXES_CONFIG + " must be set when "
+              + RestConfig.SSL_MTLS_USE_SERVER_CERT_FOR_CLIENT_AUTH_SERVERSIDE_ENABLED_CONFIG
+              + " is enabled.");
+    }
+  }
+
+  // SPIRE with server-cert fallback: the server cert/key still come from the keystore (Jetty's
+  // normal load() path); only getTrustManagers(...) is overridden. The SPIRE step reuses
+  // SpireSpiffeAllowlistTrustManager (allowlist from ssl.spire.accepted.spiffe.id.patterns, and
+  // its metrics).
+  private static SslContextFactory.Server createSpireWithServerCertFallbackServer(
+      SslConfig sslConfig,
+      X509Source x509Source,
+      Supplier<Metrics> metricsSupplier,
+      Supplier<Map<String, String>> metricsTagsSupplier) {
+    return new SslContextFactory.Server() {
+      @Override
+      protected TrustManager[] getTrustManagers(KeyStore trustStore,
+                                                Collection<? extends CRL> crls) {
+        X509ExtendedTrustManager spireTrustManager = null;
+        if (x509Source == null) {
+          log.warn("SPIRE validation is enabled but no X509Source was provided; skipping it");
+        } else {
+          spireTrustManager = new SpireSpiffeAllowlistTrustManager(
+              spiffeTrustManager(x509Source),
+              x509Source,
+              compilePatterns(sslConfig.getAcceptedSpiffeIdPatterns()),
+              metricsSupplier,
+              metricsTagsSupplier);
+        }
+        return new TrustManager[] {
+            new SpireWithServerCertFallbackTrustManager(
+                spireTrustManager,
+                x509Source,
+                sslConfig.getIsUseServerCertForClientAuthEnabled(),
+                sslConfig.getServerCertSanSuffixes(),
+                sslConfig.getAdvertisedIssuerPatterns(),
+                metricsSupplier,
+                metricsTagsSupplier)
+        };
+      }
+    };
+  }
+
+  private static X509ExtendedTrustManager spiffeTrustManager(X509Source x509Source) {
+    for (TrustManager tm :
+        new SpiffeTrustManagerFactory().engineGetTrustManagersAcceptAnySpiffeId(x509Source)) {
+      if (tm instanceof X509ExtendedTrustManager) {
+        return (X509ExtendedTrustManager) tm;
+      }
+    }
+    throw new IllegalStateException("No X509ExtendedTrustManager from SpiffeTrustManagerFactory");
   }
 
   // Compile the accepted-SPIFFE-ID regex allowlist once at startup (not per handshake). Empty or
