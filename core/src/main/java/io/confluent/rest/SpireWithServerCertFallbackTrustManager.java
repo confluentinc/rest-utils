@@ -25,6 +25,7 @@ import java.security.cert.CertificateException;
 import java.security.cert.CertificateParsingException;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
@@ -70,7 +71,7 @@ final class SpireWithServerCertFallbackTrustManager extends X509ExtendedTrustMan
   private static final String SERVER_CERT_VALIDATION_FAILURE_TOTAL =
       "server-cert-validation-failure-total";
 
-  // null when the SPIRE step is disabled
+  // null when no X509Source was provided
   private final X509ExtendedTrustManager spireTrustManager;
   private final X509Source x509Source;
   private final X509ExtendedTrustManager defaultTrustManager;
@@ -127,7 +128,7 @@ final class SpireWithServerCertFallbackTrustManager extends X509ExtendedTrustMan
   @Override
   public void checkClientTrusted(X509Certificate[] chain, String authType, SSLEngine engine)
       throws CertificateException {
-    validate(chain,
+    validate(chain, "ssl engine connection",
         () -> spireTrustManager.checkClientTrusted(chain, authType, engine),
         () -> defaultTrustManager.checkServerTrusted(chain, authType, engine));
   }
@@ -135,7 +136,7 @@ final class SpireWithServerCertFallbackTrustManager extends X509ExtendedTrustMan
   @Override
   public void checkClientTrusted(X509Certificate[] chain, String authType, Socket socket)
       throws CertificateException {
-    validate(chain,
+    validate(chain, "socket connection",
         () -> spireTrustManager.checkClientTrusted(chain, authType, socket),
         () -> defaultTrustManager.checkServerTrusted(chain, authType, socket));
   }
@@ -143,33 +144,40 @@ final class SpireWithServerCertFallbackTrustManager extends X509ExtendedTrustMan
   @Override
   public void checkClientTrusted(X509Certificate[] chain, String authType)
       throws CertificateException {
-    validate(chain,
+    validate(chain, "connection",
         () -> spireTrustManager.checkClientTrusted(chain, authType),
         () -> defaultTrustManager.checkServerTrusted(chain, authType));
   }
 
-  private void validate(X509Certificate[] chain, Check spireCheck, Check serverCertCheck)
-      throws CertificateException {
+  private void validate(X509Certificate[] chain, String connectionType, Check spireCheck,
+      Check serverCertCheck) throws CertificateException {
     if (spireTrustManager != null) {
       try {
         spireCheck.run();
-        log.debug("Client certificate accepted by SPIRE validation");
+        log.debug("Client certificate validated successfully via SPIRE for {}", connectionType);
         return;
       } catch (CertificateException | RuntimeException e) {
-        // RuntimeException: the SPIRE X509Source is not available yet. Fall back like the broker.
-        log.debug("SPIRE validation failed, trying the server-cert fallback: {}", e.getMessage());
+        // The failure reason is logged by SpireSpiffeAllowlistTrustManager. A RuntimeException
+        // means the SPIRE X509Source is not available yet; fall back like the broker.
       }
     }
     if (serverCertFallbackEnabled) {
       try {
+        log.debug("Starting validate cert via server cert as client auth for {}", connectionType);
+        if (log.isDebugEnabled()) {
+          log.debug("Printing server cert as client auth ({}): {}", connectionType,
+              Arrays.toString(chain));
+        }
         verifyServerCertSan(chain);
         serverCertCheck.run();
+        log.debug("Client certificate validated successfully server cert as client auth for {}",
+            connectionType);
         record(() -> serverCertValidationSuccessSensor);
-        log.debug("Client certificate accepted by the server-cert fallback");
         return;
       } catch (CertificateException e) {
+        log.error("Failed to validate server cert as client auth for {}: {}", connectionType,
+            e.getMessage(), e);
         record(() -> serverCertValidationFailureSensor);
-        log.debug("Server-cert fallback failed: {}", e.getMessage());
       }
     }
     throw new CertificateException("Client certificate rejected: no validation step accepted it");
