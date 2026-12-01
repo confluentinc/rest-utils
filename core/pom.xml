@@ -218,6 +218,14 @@
                     <groupId>io.netty</groupId>
                     <artifactId>netty-resolver-dns</artifactId>
                 </exclusion>
+                <exclusion>
+                    <groupId>io.netty</groupId>
+                    <artifactId>netty-codec-base</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>io.netty</groupId>
+                    <artifactId>netty-codec-compression</artifactId>
+                </exclusion>
             </exclusions>
         </dependency>
         <dependency>
