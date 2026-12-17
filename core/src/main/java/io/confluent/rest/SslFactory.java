@@ -321,7 +321,8 @@ public final class SslFactory {
           sslConfig.getRevokedCertificateIds());
     } catch (IllegalArgumentException e) {
       throw new ConfigException(
-          "Invalid " + RestConfig.SSL_MTLS_REVOKED_CERTIFICATE_IDS_CONFIG + ": " + e.getMessage());
+          "Invalid " + RestConfig.SSL_SECURITY_REVOKED_CERTIFICATE_IDS_CONFIG + ": "
+              + e.getMessage());
     }
   }
 

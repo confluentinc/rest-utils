@@ -80,7 +80,7 @@ final class SslConfigTest {
         ".confluent.cloud,.cpdev.cloud");
     props.put(RestConfig.SSL_MTLS_ADVERTISED_ISSUER_PATTERNS_CONFIG, "Other CA,Another CA");
     String revoked = "[{\"issuer\":\"CN=YR1,O=Let's Encrypt,C=US\",\"serial_numbers\":[\"ab\"]}]";
-    props.put(RestConfig.SSL_MTLS_REVOKED_CERTIFICATE_IDS_CONFIG, revoked);
+    props.put(RestConfig.SSL_SECURITY_REVOKED_CERTIFICATE_IDS_CONFIG, revoked);
 
     SslConfig config = sslConfig(props);
 

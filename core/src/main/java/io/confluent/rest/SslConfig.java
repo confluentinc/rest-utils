@@ -162,6 +162,6 @@ public final class SslConfig {
   }
 
   public String getRevokedCertificateIds() {
-    return restConfig.getString(RestConfig.SSL_MTLS_REVOKED_CERTIFICATE_IDS_CONFIG);
+    return restConfig.getString(RestConfig.SSL_SECURITY_REVOKED_CERTIFICATE_IDS_CONFIG);
   }
 }

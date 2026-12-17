@@ -394,7 +394,7 @@ public class SslFactoryTest {
   @Test
   public void testServerCertFallbackRejectsInvalidRevokedCertificateIds() throws Exception {
     Map<String, String> rawConfig = spireServersideValidationConfig();
-    rawConfig.put(RestConfig.SSL_MTLS_REVOKED_CERTIFICATE_IDS_CONFIG,
+    rawConfig.put(RestConfig.SSL_SECURITY_REVOKED_CERTIFICATE_IDS_CONFIG,
         "[{\"issuer\":\"CN=R3\",\"serialNumbers\":[\"ab\"]}]");
     setConfigs(rawConfig);
 

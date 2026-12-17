@@ -354,7 +354,7 @@ public class SpireServersideValidationIntegrationTest {
     props.setProperty(
         RestConfig.SSL_MTLS_USE_SERVER_CERT_FOR_CLIENT_AUTH_SERVERSIDE_ENABLED_CONFIG, "true");
     props.setProperty(RestConfig.SSL_MTLS_SERVER_CERT_SAN_SUFFIXES_CONFIG, ".confluent.cloud");
-    props.setProperty(RestConfig.SSL_MTLS_REVOKED_CERTIFICATE_IDS_CONFIG, revoked);
+    props.setProperty(RestConfig.SSL_SECURITY_REVOKED_CERTIFICATE_IDS_CONFIG, revoked);
     if (acceptedSpiffeIds != null) {
       props.setProperty(RestConfig.SSL_SPIRE_ACCEPTED_SPIFFE_ID_PATTERNS_CONFIG, acceptedSpiffeIds);
     }

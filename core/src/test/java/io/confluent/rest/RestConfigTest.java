@@ -50,7 +50,7 @@ public class RestConfigTest {
     assertTrue(config.getList(RestConfig.SSL_MTLS_SERVER_CERT_SAN_SUFFIXES_CONFIG).isEmpty());
     assertEquals(Arrays.asList("ISRG", "Internet Security Research Group"),
         config.getList(RestConfig.SSL_MTLS_ADVERTISED_ISSUER_PATTERNS_CONFIG));
-    assertEquals("", config.getString(RestConfig.SSL_MTLS_REVOKED_CERTIFICATE_IDS_CONFIG));
+    assertEquals("", config.getString(RestConfig.SSL_SECURITY_REVOKED_CERTIFICATE_IDS_CONFIG));
   }
 
   @Test
@@ -61,7 +61,7 @@ public class RestConfigTest {
         "true");
     props.put(RestConfig.SSL_MTLS_SERVER_CERT_SAN_SUFFIXES_CONFIG, ".a.com,.b.com");
     props.put(RestConfig.SSL_MTLS_ADVERTISED_ISSUER_PATTERNS_CONFIG, "ISRG,Other CA");
-    props.put(RestConfig.SSL_MTLS_REVOKED_CERTIFICATE_IDS_CONFIG, "[]");
+    props.put(RestConfig.SSL_SECURITY_REVOKED_CERTIFICATE_IDS_CONFIG, "[]");
     RestConfig config = new RestConfig(RestConfig.baseConfigDef(), props);
     assertTrue(config.getBoolean(RestConfig.SSL_SPIRE_SERVERSIDE_VALIDATION_ENABLED_CONFIG));
     assertTrue(config.getBoolean(
@@ -70,7 +70,7 @@ public class RestConfigTest {
         config.getList(RestConfig.SSL_MTLS_SERVER_CERT_SAN_SUFFIXES_CONFIG));
     assertEquals(Arrays.asList("ISRG", "Other CA"),
         config.getList(RestConfig.SSL_MTLS_ADVERTISED_ISSUER_PATTERNS_CONFIG));
-    assertEquals("[]", config.getString(RestConfig.SSL_MTLS_REVOKED_CERTIFICATE_IDS_CONFIG));
+    assertEquals("[]", config.getString(RestConfig.SSL_SECURITY_REVOKED_CERTIFICATE_IDS_CONFIG));
   }
 
   // getListenerProtocolMap tests

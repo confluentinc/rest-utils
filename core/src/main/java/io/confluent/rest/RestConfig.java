@@ -273,16 +273,16 @@ public class RestConfig extends AbstractConfig {
       + "Empty means no default-truststore CA is advertised.";
   protected static final List<String> SSL_MTLS_ADVERTISED_ISSUER_PATTERNS_DEFAULT =
       List.of("ISRG", "Internet Security Research Group");
-  public static final String SSL_MTLS_REVOKED_CERTIFICATE_IDS_CONFIG =
-      "ssl.mtls.revoked.certificate.ids";
-  public static final String SSL_MTLS_REVOKED_CERTIFICATE_IDS_DOC =
+  public static final String SSL_SECURITY_REVOKED_CERTIFICATE_IDS_CONFIG =
+      "ssl.security.revoked.certificate.ids";
+  public static final String SSL_SECURITY_REVOKED_CERTIFICATE_IDS_DOC =
       "JSON configuration for revoked certificate ids, this is used to block mTLS authentication "
       + "of revoked certificates. The format of property is "
       + "[{\"issuer\":\"CN=R3,O=Let's Encrypt,C=US\","
       + "\"serial_numbers\":[\"b5f6f3b84479c5e8\",\"618f7a9150bfb1bb\"]}] and the issuer is in "
       + "RFC 2253 format. The serial_numbers is a list of hex encoded serial numbers without the "
       + "colon.";
-  protected static final String SSL_MTLS_REVOKED_CERTIFICATE_IDS_DEFAULT = "";
+  protected static final String SSL_SECURITY_REVOKED_CERTIFICATE_IDS_DEFAULT = "";
   public static final String SSL_KEYSTORE_RELOAD_CONFIG = "ssl.keystore.reload";
   protected static final String SSL_KEYSTORE_RELOAD_DOC =
       "Enable auto reload of ssl keystore";
@@ -1020,11 +1020,11 @@ public class RestConfig extends AbstractConfig {
             Importance.LOW,
             SSL_MTLS_ADVERTISED_ISSUER_PATTERNS_DOC
         ).define(
-            SSL_MTLS_REVOKED_CERTIFICATE_IDS_CONFIG,
+            SSL_SECURITY_REVOKED_CERTIFICATE_IDS_CONFIG,
             Type.STRING,
-            SSL_MTLS_REVOKED_CERTIFICATE_IDS_DEFAULT,
+            SSL_SECURITY_REVOKED_CERTIFICATE_IDS_DEFAULT,
             Importance.LOW,
-            SSL_MTLS_REVOKED_CERTIFICATE_IDS_DOC
+            SSL_SECURITY_REVOKED_CERTIFICATE_IDS_DOC
         ).define(
             SSL_KEYSTORE_RELOAD_CONFIG,
             Type.BOOLEAN,
