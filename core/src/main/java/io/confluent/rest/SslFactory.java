@@ -19,6 +19,7 @@ package io.confluent.rest;
 import com.google.common.annotations.VisibleForTesting;
 import io.spiffe.provider.SpiffeKeyManagerFactory;
 import io.spiffe.provider.SpiffeSslContextFactory;
+import io.spiffe.provider.SpiffeTrustManager;
 import io.spiffe.provider.SpiffeTrustManagerFactory;
 import io.spiffe.workloadapi.X509Source;
 import org.apache.kafka.common.config.ConfigException;
@@ -44,6 +45,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -151,8 +153,10 @@ public final class SslFactory {
     /*
      * When sslConfig.getIsSpireEnabled() == true, the application is expected to use SPIFFE/SPIRE 
      * for mTLS, which means it will get its certificates and keys from the SPIFFE Workload API 
-     * (via X509Source), not from a traditional Java keystore.
-     * 
+     * (via X509Source), not from a traditional Java keystore. The exceptions are the trust-only
+     * and server-side validation modes: there the server certificate still comes from the
+     * keystore, and only client certificates are validated with SPIRE.
+     *
      * X509Source establishes a connection to the Workload API and sets up a watcher to monitor for 
      * updates to the X.509 SVIDs and bundles. This watcher listens for changes and automatically 
      * updates the in-memory certificates when new ones are issued, ensuring that expired 
@@ -160,7 +164,12 @@ public final class SslFactory {
      * 
      */
     if (sslConfig.getIsSpireEnabled()) {
-      if (sslConfig.getIsSpireTrustOnlyEnabled()) {
+      if (sslConfig.getIsSpireServersideValidationEnabled()) {
+        validateSpireWithServerCertFallbackConfig(sslConfig);
+        log.info("SPIRE with server-cert fallback SSL mode enabled");
+        sslContextFactory = createSpireWithServerCertFallbackServer(
+            sslConfig, x509Source, metricsSupplier, metricsTagsSupplier);
+      } else if (sslConfig.getIsSpireTrustOnlyEnabled()) {
         validateSpireTrustOnlyConfig(sslConfig);
         log.info("SPIRE trust-only SSL mode enabled");
         sslContextFactory = createSpireTrustOnlyServer(x509Source);
@@ -287,6 +296,79 @@ public final class SslFactory {
               + "non-SPIFFE client certificate is not validated at all, so requiring a "
               + "client certificate would accept any certificate without verifying it.");
     }
+  }
+
+  private static void validateSpireWithServerCertFallbackConfig(SslConfig sslConfig) {
+    if (sslConfig.getIsSpireTrustOnlyEnabled()) {
+      throw new ConfigException(
+          RestConfig.SSL_SPIRE_SERVERSIDE_VALIDATION_ENABLED_CONFIG + " cannot be combined with "
+              + RestConfig.SSL_SPIRE_TRUST_ONLY_ENABLED_CONFIG + ".");
+    }
+    if (sslConfig.getKeyStorePath().isEmpty()) {
+      throw new ConfigException(
+          RestConfig.SSL_KEYSTORE_LOCATION_CONFIG + " must be set when "
+              + RestConfig.SSL_SPIRE_SERVERSIDE_VALIDATION_ENABLED_CONFIG + " is enabled.");
+    }
+    if (sslConfig.getIsUseServerCertForClientAuthEnabled()
+        && sslConfig.getServerCertSanSuffixes().isEmpty()) {
+      throw new ConfigException(
+          RestConfig.SSL_MTLS_SERVER_CERT_SAN_SUFFIXES_CONFIG + " must be set when "
+              + RestConfig.SSL_MTLS_USE_SERVER_CERT_FOR_CLIENT_AUTH_SERVERSIDE_ENABLED_CONFIG
+              + " is enabled.");
+    }
+    try {
+      SpireWithServerCertFallbackTrustManager.parseRevokedCertificateIds(
+          sslConfig.getRevokedCertificateIds());
+    } catch (IllegalArgumentException e) {
+      throw new ConfigException(
+          "Invalid " + RestConfig.SSL_MTLS_REVOKED_CERTIFICATE_IDS_CONFIG + ": " + e.getMessage());
+    }
+  }
+
+  // SPIRE with server-cert fallback: the server cert/key still come from the keystore (Jetty's
+  // normal load() path); only getTrustManagers(...) is overridden. The SPIRE step reuses
+  // SpireSpiffeAllowlistTrustManager.
+  private static SslContextFactory.Server createSpireWithServerCertFallbackServer(
+      SslConfig sslConfig,
+      X509Source x509Source,
+      Supplier<Metrics> metricsSupplier,
+      Supplier<Map<String, String>> metricsTagsSupplier) {
+    Set<String> revokedCertificateIds =
+        SpireWithServerCertFallbackTrustManager.parseRevokedCertificateIds(
+            sslConfig.getRevokedCertificateIds());
+    return new SslContextFactory.Server() {
+      @Override
+      protected TrustManager[] getTrustManagers(KeyStore trustStore,
+                                                Collection<? extends CRL> crls) {
+        X509ExtendedTrustManager spireTrustManager = null;
+        if (x509Source == null) {
+          log.warn("SPIRE validation is enabled but no X509Source was provided; skipping it");
+        } else {
+          spireTrustManager = new SpireSpiffeAllowlistTrustManager(
+              new SpiffeTrustManager(x509Source), // accepts any SPIFFE ID
+              x509Source,
+              compilePatterns(sslConfig.getAcceptedSpiffeIdPatterns()),
+              metricsSupplier,
+              metricsTagsSupplier);
+        }
+        // Without ssl.truststore.location Jetty passes the keystore as the truststore; use the
+        // JVM default truststore instead.
+        KeyStore configuredTrustStore =
+            sslConfig.getTrustStorePath().isEmpty() ? null : trustStore;
+        return new TrustManager[] {
+            new SpireWithServerCertFallbackTrustManager(
+                spireTrustManager,
+                x509Source,
+                configuredTrustStore,
+                sslConfig.getIsUseServerCertForClientAuthEnabled(),
+                sslConfig.getServerCertSanSuffixes(),
+                sslConfig.getAdvertisedIssuerPatterns(),
+                revokedCertificateIds,
+                metricsSupplier,
+                metricsTagsSupplier)
+        };
+      }
+    };
   }
 
   // Compile the accepted-SPIFFE-ID regex allowlist once at startup (not per handshake). Empty or

@@ -17,6 +17,7 @@
 package io.confluent.rest;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.HashMap;
@@ -25,7 +26,8 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
- * Unit tests for {@link SslConfig#getAcceptedSpiffeIdPatterns()} (the SPIFFE-ID allowlist).
+ * Unit tests for the SPIRE getters of {@link SslConfig}: the SPIFFE-ID allowlist and the
+ * server-side validation (server-cert fallback) configs.
  */
 final class SslConfigTest {
 
@@ -55,5 +57,37 @@ final class SslConfigTest {
     Map<String, Object> props = new HashMap<>();
     props.put(RestConfig.SSL_SPIRE_ACCEPTED_SPIFFE_ID_PATTERNS_CONFIG, ".*/mixed");
     assertEquals(List.of(".*/mixed"), sslConfig(props).getAcceptedSpiffeIdPatterns());
+  }
+
+  @Test
+  void spireServersideValidationGetters_defaults() {
+    SslConfig config = sslConfig(new HashMap<>());
+    assertFalse(config.getIsSpireServersideValidationEnabled());
+    assertFalse(config.getIsUseServerCertForClientAuthEnabled());
+    assertTrue(config.getServerCertSanSuffixes().isEmpty());
+    assertEquals(List.of("ISRG", "Internet Security Research Group"),
+        config.getAdvertisedIssuerPatterns());
+    assertEquals("", config.getRevokedCertificateIds());
+  }
+
+  @Test
+  void spireServersideValidationGetters_returnConfiguredValues() {
+    Map<String, Object> props = new HashMap<>();
+    props.put(RestConfig.SSL_SPIRE_SERVERSIDE_VALIDATION_ENABLED_CONFIG, "true");
+    props.put(RestConfig.SSL_MTLS_USE_SERVER_CERT_FOR_CLIENT_AUTH_SERVERSIDE_ENABLED_CONFIG,
+        "true");
+    props.put(RestConfig.SSL_MTLS_SERVER_CERT_SAN_SUFFIXES_CONFIG,
+        ".confluent.cloud,.cpdev.cloud");
+    props.put(RestConfig.SSL_MTLS_ADVERTISED_ISSUER_PATTERNS_CONFIG, "Other CA,Another CA");
+    String revoked = "[{\"issuer\":\"CN=YR1,O=Let's Encrypt,C=US\",\"serial_numbers\":[\"ab\"]}]";
+    props.put(RestConfig.SSL_MTLS_REVOKED_CERTIFICATE_IDS_CONFIG, revoked);
+
+    SslConfig config = sslConfig(props);
+
+    assertTrue(config.getIsSpireServersideValidationEnabled());
+    assertTrue(config.getIsUseServerCertForClientAuthEnabled());
+    assertEquals(List.of(".confluent.cloud", ".cpdev.cloud"), config.getServerCertSanSuffixes());
+    assertEquals(List.of("Other CA", "Another CA"), config.getAdvertisedIssuerPatterns());
+    assertEquals(revoked, config.getRevokedCertificateIds());
   }
 }
