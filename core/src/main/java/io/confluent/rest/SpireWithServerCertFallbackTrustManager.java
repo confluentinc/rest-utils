@@ -57,8 +57,8 @@ import org.slf4j.LoggerFactory;
  *   <li>Server cert as client auth: some certificate in the chain has a DNS SAN ending with one
  *       of the configured suffixes, and the chain validates as a server certificate against the
  *       configured truststore, or the JVM default truststore if none is configured. This accepts
- *       certificates that lack the clientAuth EKU. A
- *       certificate in the configured revoked list does not count as a match.</li>
+ *       certificates that lack the clientAuth EKU. A certificate in the configured revoked list
+ *       does not count as a match.</li>
  * </ol>
  *
  * <p>The certificate is rejected if no enabled step accepts it. If SPIRE is unavailable at
@@ -117,9 +117,8 @@ final class SpireWithServerCertFallbackTrustManager extends X509ExtendedTrustMan
       Supplier<Metrics> metricsSupplier,
       Supplier<Map<String, String>> metricsTagsSupplier) {
     this(spireTrustManager, x509Source, createDefaultTrustManager(trustStore),
-        serverCertFallbackEnabled,
-        serverCertSanSuffixes, advertisedIssuerPatterns, revokedCertificateIds, metricsSupplier,
-        metricsTagsSupplier);
+        serverCertFallbackEnabled, serverCertSanSuffixes, advertisedIssuerPatterns,
+        revokedCertificateIds, metricsSupplier, metricsTagsSupplier);
   }
 
   // Visible for testing: lets tests replace the JVM default trust manager.
@@ -252,8 +251,9 @@ final class SpireWithServerCertFallbackTrustManager extends X509ExtendedTrustMan
   }
 
   /**
-   * CAs advertised in the CertificateRequest: the JVM default CAs matching the configured issuer
-   * patterns (when the fallback is enabled), plus the SPIRE CA (when the SPIRE step is enabled).
+   * CAs advertised in the CertificateRequest: the truststore CAs (configured, or the JVM default)
+   * matching the configured issuer patterns (when the fallback is enabled), plus the SPIRE CA (when
+   * the SPIRE step is enabled).
    */
   @Override
   public X509Certificate[] getAcceptedIssuers() {

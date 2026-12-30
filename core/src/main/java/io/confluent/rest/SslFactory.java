@@ -151,11 +151,10 @@ public final class SslFactory {
     SslContextFactory.Server sslContextFactory = new SslContextFactory.Server();
     
     /*
-     * When sslConfig.getIsSpireEnabled() == true, the application is expected to use SPIFFE/SPIRE 
-     * for mTLS, which means it will get its certificates and keys from the SPIFFE Workload API 
-     * (via X509Source), not from a traditional Java keystore. The exceptions are the trust-only
-     * and server-side validation modes: there the server certificate still comes from the
-     * keystore, and only client certificates are validated with SPIRE.
+     * When sslConfig.getIsSpireEnabled() == true, client certificates are validated with
+     * SPIFFE/SPIRE via X509Source. Where the server certificate comes from depends on the mode:
+     *  - full SPIRE: the server presents its own SVID from the X509Source;
+     *  - trust-only and server-side validation: the server presents the keystore certificate.
      *
      * X509Source establishes a connection to the Workload API and sets up a watcher to monitor for 
      * updates to the X.509 SVIDs and bundles. This watcher listens for changes and automatically 

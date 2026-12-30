@@ -242,7 +242,8 @@ public class RestConfig extends AbstractConfig {
       + "valid SPIFFE SVID chaining to the SPIRE bundle (and, if "
       + SSL_SPIRE_ACCEPTED_SPIFFE_ID_PATTERNS_CONFIG + " is set, its SPIFFE ID matches it), or "
       + "if it passes the server-cert fallback (see "
-      + "ssl.mtls.use.server.cert.for.client.auth.serverside.enabled). Cannot be combined with "
+      + RestConfig.SSL_MTLS_USE_SERVER_CERT_FOR_CLIENT_AUTH_SERVERSIDE_ENABLED_CONFIG
+      + "). Cannot be combined with "
       + SSL_SPIRE_TRUST_ONLY_ENABLED_CONFIG + ".";
   protected static final boolean SSL_SPIRE_SERVERSIDE_VALIDATION_ENABLED_DEFAULT = false;
   public static final String SSL_MTLS_USE_SERVER_CERT_FOR_CLIENT_AUTH_SERVERSIDE_ENABLED_CONFIG =
@@ -250,9 +251,11 @@ public class RestConfig extends AbstractConfig {
   public static final String SSL_MTLS_USE_SERVER_CERT_FOR_CLIENT_AUTH_SERVERSIDE_ENABLED_DOC =
       "Enables server certificate for client authentication on server-side (accepting mTLS "
       + "connections). When true, the server will accept peer server certificates as valid "
-      + "client certificates if SPIRE validation fails: the certificate must have a DNS SAN "
-      + "ending with one of ssl.mtls.server.cert.san.suffixes and validate as a server "
-      + "certificate against the JVM default truststore. Has no effect unless "
+      + "client certificates if SPIRE validation fails: some certificate in the chain must have "
+      + "a DNS SAN ending with one of " + RestConfig.SSL_MTLS_SERVER_CERT_SAN_SUFFIXES_CONFIG
+      + " and not be listed in " + RestConfig.SSL_SECURITY_REVOKED_CERTIFICATE_IDS_CONFIG
+      + ", and the chain must validate as a server certificate against the configured "
+      + "truststore, or the JVM default truststore if none is configured. Has no effect unless "
       + SSL_SPIRE_SERVERSIDE_VALIDATION_ENABLED_CONFIG + " is true.";
   protected static final boolean
       SSL_MTLS_USE_SERVER_CERT_FOR_CLIENT_AUTH_SERVERSIDE_ENABLED_DEFAULT = false;
@@ -267,10 +270,11 @@ public class RestConfig extends AbstractConfig {
   public static final String SSL_MTLS_ADVERTISED_ISSUER_PATTERNS_CONFIG =
       "ssl.mtls.advertised.issuer.patterns";
   public static final String SSL_MTLS_ADVERTISED_ISSUER_PATTERNS_DOC =
-      "Substrings matched against the subject of the JVM default truststore's CAs. Matching CAs "
+      "Substrings matched against the subject of the truststore's CAs (the configured "
+      + "truststore, or the JVM default truststore if none is configured). Matching CAs "
       + "are advertised in the CertificateRequest when the server-cert fallback is enabled. "
       + "Defaults to the Let's Encrypt (ISRG) roots. "
-      + "Empty means no default-truststore CA is advertised.";
+      + "Empty means no truststore CA is advertised.";
   protected static final List<String> SSL_MTLS_ADVERTISED_ISSUER_PATTERNS_DEFAULT =
       List.of("ISRG", "Internet Security Research Group");
   public static final String SSL_SECURITY_REVOKED_CERTIFICATE_IDS_CONFIG =
