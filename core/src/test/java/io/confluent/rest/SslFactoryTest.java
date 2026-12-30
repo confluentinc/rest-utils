@@ -36,6 +36,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.KeyStore;
+import java.security.cert.X509Certificate;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
@@ -302,6 +303,168 @@ public class SslFactoryTest {
         "allowlist path mutates the base Server (not the trust-only subclass)");
     Assertions.assertNotNull(factory.getSslContext(),
         "the allowlist path must set an SSLContext built from the wrapped trust manager");
+  }
+
+  // SPIRE with server-cert fallback: the keystore still provides the server certificate, and
+  // only the trust manager is replaced.
+  @ParameterizedTest(name = "x509Source present={0}")
+  @CsvSource({"true", "false"})
+  public void testSpireServersideValidationInstallsFallbackTrustManager(boolean withSource)
+      throws Exception {
+    setConfigs(spireServersideValidationConfig());
+
+    X509Source source = withSource ? Mockito.mock(X509Source.class) : null;
+    SslContextFactory factory =
+        SslFactory.createSslContextFactory(new SslConfig(config), source, null, null);
+
+    Assertions.assertNotNull(factory.getKeyStore());
+    Assertions.assertEquals(getKeyStoreType(), factory.getKeyStore().getType());
+    Assertions.assertNotEquals(SslContextFactory.Server.class, factory.getClass(),
+        "SPIRE server-side validation should return an SslContextFactory.Server subclass");
+    Assertions.assertNotNull(installedTrustManager(factory, null));
+  }
+
+  @Test
+  public void testSpireServersideValidationAllowsRequiredClientAuth() throws Exception {
+    Map<String, String> rawConfig = spireServersideValidationConfig();
+    rawConfig.put(RestConfig.SSL_CLIENT_AUTHENTICATION_CONFIG,
+        RestConfig.SSL_CLIENT_AUTHENTICATION_REQUIRED);
+    setConfigs(rawConfig);
+
+    Assertions.assertDoesNotThrow(() -> SslFactory.createSslContextFactory(
+        new SslConfig(config), Mockito.mock(X509Source.class), null, null));
+  }
+
+  @Test
+  public void testSpireServersideValidationRejectsTrustOnly() throws Exception {
+    Map<String, String> rawConfig = spireServersideValidationConfig();
+    rawConfig.put(RestConfig.SSL_SPIRE_TRUST_ONLY_ENABLED_CONFIG, "true");
+    setConfigs(rawConfig);
+
+    Assertions.assertThrows(ConfigException.class, () -> SslFactory.createSslContextFactory(
+        new SslConfig(config), Mockito.mock(X509Source.class), null, null));
+  }
+
+  // The sub-mode is only read on a SPIRE-enabled listener.
+  @Test
+  public void testSpireServersideValidationIgnoredWithoutSpireEnabled() throws Exception {
+    Map<String, String> rawConfig = spireServersideValidationConfig();
+    rawConfig.put(RestConfig.SSL_SPIRE_ENABLED_CONFIG, "false");
+    setConfigs(rawConfig);
+
+    SslContextFactory factory = SslFactory.createSslContextFactory(
+        new SslConfig(config), Mockito.mock(X509Source.class), null, null);
+
+    Assertions.assertEquals(SslContextFactory.Server.class, factory.getClass());
+  }
+
+  @Test
+  public void testSpireServersideValidationRequiresKeystore() throws Exception {
+    Map<String, String> rawConfig = spireServersideValidationConfig();
+    rawConfig.remove(RestConfig.SSL_KEYSTORE_LOCATION_CONFIG);
+    rawConfig.remove(RestConfig.SSL_KEYSTORE_TYPE_CONFIG);
+    setConfigs(rawConfig);
+
+    Assertions.assertThrows(ConfigException.class, () -> SslFactory.createSslContextFactory(
+        new SslConfig(config), Mockito.mock(X509Source.class), null, null));
+  }
+
+  @Test
+  public void testServerCertFallbackRequiresSanSuffixes() throws Exception {
+    Map<String, String> rawConfig = spireServersideValidationConfig();
+    rawConfig.remove(RestConfig.SSL_MTLS_SERVER_CERT_SAN_SUFFIXES_CONFIG);
+    setConfigs(rawConfig);
+
+    Assertions.assertThrows(ConfigException.class, () -> SslFactory.createSslContextFactory(
+        new SslConfig(config), Mockito.mock(X509Source.class), null, null));
+  }
+
+  @Test
+  public void testServerCertFallbackDisabledDoesNotRequireSanSuffixes() throws Exception {
+    Map<String, String> rawConfig = spireServersideValidationConfig();
+    rawConfig.remove(RestConfig.SSL_MTLS_SERVER_CERT_SAN_SUFFIXES_CONFIG);
+    rawConfig.put(
+        RestConfig.SSL_MTLS_USE_SERVER_CERT_FOR_CLIENT_AUTH_SERVERSIDE_ENABLED_CONFIG, "false");
+    setConfigs(rawConfig);
+
+    Assertions.assertDoesNotThrow(() -> SslFactory.createSslContextFactory(
+        new SslConfig(config), Mockito.mock(X509Source.class), null, null));
+  }
+
+  @Test
+  public void testServerCertFallbackRejectsInvalidRevokedCertificateIds() throws Exception {
+    Map<String, String> rawConfig = spireServersideValidationConfig();
+    rawConfig.put(RestConfig.SSL_SECURITY_REVOKED_CERTIFICATE_IDS_CONFIG,
+        "[{\"issuer\":\"CN=R3\",\"serialNumbers\":[\"ab\"]}]");
+    setConfigs(rawConfig);
+
+    Assertions.assertThrows(ConfigException.class, () -> SslFactory.createSslContextFactory(
+        new SslConfig(config), Mockito.mock(X509Source.class), null, null));
+  }
+
+  // Without ssl.truststore.location, Jetty passes the keystore as the truststore. The fallback
+  // must still use the JVM default truststore.
+  @Test
+  public void testServerCertFallbackUsesJvmDefaultTruststoreWhenNoneConfigured()
+      throws Exception {
+    Map<String, String> rawConfig = spireServersideValidationConfig();
+    rawConfig.put(RestConfig.SSL_MTLS_ADVERTISED_ISSUER_PATTERNS_CONFIG, "="); // every CA
+    setConfigs(rawConfig);
+    SslContextFactory factory =
+        SslFactory.createSslContextFactory(new SslConfig(config), null, null, null);
+
+    X509Certificate[] issuers =
+        installedTrustManager(factory, factory.getKeyStore()).getAcceptedIssuers();
+
+    Assertions.assertTrue(Arrays.stream(issuers)
+            .anyMatch(c -> c.getSubjectX500Principal().getName().contains("ISRG Root X1")),
+        "expected the JVM default CAs, not the keystore");
+  }
+
+  @Test
+  public void testServerCertFallbackUsesConfiguredTruststore() throws Exception {
+    Map<String, String> rawConfig = spireServersideValidationConfig();
+    rawConfig.put(RestConfig.SSL_MTLS_ADVERTISED_ISSUER_PATTERNS_CONFIG, "="); // every CA
+    rawConfig.put(RestConfig.SSL_TRUSTSTORE_LOCATION_CONFIG, asFile(asString(CA1)));
+    rawConfig.put(RestConfig.SSL_TRUSTSTORE_TYPE_CONFIG, PEM_TYPE);
+    setConfigs(rawConfig);
+    SslContextFactory factory =
+        SslFactory.createSslContextFactory(new SslConfig(config), null, null, null);
+
+    X509Certificate[] issuers =
+        installedTrustManager(factory, factory.getTrustStore()).getAcceptedIssuers();
+
+    Assertions.assertEquals(1, issuers.length, "expected only the configured truststore's CA");
+  }
+
+  private static SpireWithServerCertFallbackTrustManager installedTrustManager(
+      SslContextFactory factory, KeyStore trustStoreFromJetty) throws Exception {
+    Method getTrustManagers = SslContextFactory.class.getDeclaredMethod(
+        "getTrustManagers", KeyStore.class, Collection.class);
+    getTrustManagers.setAccessible(true);
+    TrustManager[] tms =
+        (TrustManager[]) getTrustManagers.invoke(factory, trustStoreFromJetty, null);
+    Assertions.assertEquals(1, tms.length);
+    Assertions.assertTrue(tms[0] instanceof SpireWithServerCertFallbackTrustManager,
+        "Expected SpireWithServerCertFallbackTrustManager, got: " + tms[0].getClass().getName());
+    return (SpireWithServerCertFallbackTrustManager) tms[0];
+  }
+
+  private Map<String, String> spireServersideValidationConfig() throws Exception {
+    Map<String, String> rawConfig = new HashMap<>();
+    rawConfig.put(RestConfig.SSL_KEYSTORE_LOCATION_CONFIG, asFile(asString(KEY, CERTCHAIN)));
+    rawConfig.put(RestConfig.SSL_KEYSTORE_TYPE_CONFIG, PEM_TYPE);
+    rawConfig.put(RestConfig.SSL_CLIENT_AUTHENTICATION_CONFIG,
+        RestConfig.SSL_CLIENT_AUTHENTICATION_REQUESTED);
+    rawConfig.put(RestConfig.SSL_SPIRE_ENABLED_CONFIG, "true");
+    rawConfig.put(RestConfig.SSL_SPIRE_SERVERSIDE_VALIDATION_ENABLED_CONFIG, "true");
+    rawConfig.put(
+        RestConfig.SSL_MTLS_USE_SERVER_CERT_FOR_CLIENT_AUTH_SERVERSIDE_ENABLED_CONFIG, "true");
+    rawConfig.put(RestConfig.SSL_MTLS_SERVER_CERT_SAN_SUFFIXES_CONFIG,
+        ".confluent.cloud,.cpdev.cloud");
+    rawConfig.put(RestConfig.SSL_MTLS_ADVERTISED_ISSUER_PATTERNS_CONFIG,
+        "ISRG,Internet Security Research Group");
+    return rawConfig;
   }
 
   @Test
