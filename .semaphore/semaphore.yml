@@ -1,3 +1,5 @@
+# $schema: https://raw.githubusercontent.com/semaphoreio/semaphore/98bb4752c79049d36324e8c76451cd704c7924f3/plumber/spec/priv/v1.0.yml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/semaphoreio/semaphore/98bb4752c79049d36324e8c76451cd704c7924f3/plumber/spec/priv/v1.0.yml
 # This file is managed by ServiceBot plugin - Semaphore. The content in this file is created using a common
 # template and configurations in service.yml.
 # Any modifications made to ths file will be overwritten by the generated content in nightly runs.
@@ -8,6 +10,10 @@ name: build-test-release
 agent:
   machine:
     type: s1-prod-ubuntu24-04-amd64-1
+
+auto_cancel:
+  running:
+    when: "branch != 'master' and branch != 'main' and branch !~ '^\\d+\\.\\d+\\.x$' and branch !~ '^gh-readonly-queue\\/.*$' and branch !~ '^cc-sr-v0\\..+'"
 
 fail_fast:
   cancel:
@@ -32,7 +38,7 @@ blocks:
     dependencies: []
     run:
       # don't run the tests on non-functional changes...
-      when: "change_in('/', {exclude: ['/.deployed-versions/', '.github/', 'service.yml', 'README.md'], default_branch: 'master'})"
+      when: "change_in('/', {exclude: ['/.deployed-versions/', '/.github/', '/service.yml', '/README.md'], default_branch: 'master'})"
     task:
       jobs:
         - name: Test
@@ -45,8 +51,8 @@ blocks:
         always:
           commands:
             - . publish-test-results
-            - artifact push workflow target/test-results
-            - artifact push workflow target
+            - artifact push workflow target/test-results --force
+            - artifact push workflow target --force
 
   - name: Release
     dependencies: ["Test"]
@@ -58,14 +64,12 @@ blocks:
           commands:
             - ci-tools ci-update-version --direct-pom-edit
             - ci-tools ci-push-tag
-            - mvn -U -Dmaven.wagon.http.retryHandler.count=10 --batch-mode 
-              -DaltDeploymentRepository=confluent-codeartifact-internal::default::https://confluent-519856050701.d.codeartifact.us-west-2.amazonaws.com/maven/maven-snapshots/ 
-              -DrepositoryId=confluent-codeartifact-internal deploy -DskipTests
+            - mvn -U -Dmaven.wagon.http.retryHandler.count=10 --batch-mode -DaltDeploymentRepository=confluent-codeartifact-internal::default::https://confluent-519856050701.d.codeartifact.us-west-2.amazonaws.com/maven/maven-snapshots/ -DrepositoryId=confluent-codeartifact-internal deploy -DskipTests
   - name: CP Jar Build CI Gating
     dependencies: []
     run:
-      # Run this block only for pull requests
-      when: "pull_request =~ '.*'"
+      # Pull requests only; also skip Markdown docs, which don't change the built jars
+      when: "pull_request =~ '.*' and change_in('/', {exclude: ['/.deployed-versions/', '/.github/', '/service.yml', '/README.md', '/**/*.md'], default_branch: 'master'})"
     task:
       agent:
         machine:
@@ -106,7 +110,7 @@ after_pipeline:
         commands:
           - checkout
           - artifact pull workflow target
-          - emit-sonarqube-data --enable_sonarqube_enterprise --run_only_sonar_scan
+          - emit-sonarqube-data --run_only_sonar_scan
       - name: Trigger downstream projects
         commands:
           - >-
@@ -115,6 +119,7 @@ after_pipeline:
               sem-trigger -p metadata-service -b $SEMAPHORE_GIT_BRANCH -f .semaphore/semaphore.yml
               sem-trigger -p kafka-rest -b $SEMAPHORE_GIT_BRANCH -f .semaphore/semaphore.yml
               sem-trigger -p confluent-security-plugins -b $SEMAPHORE_GIT_BRANCH -f .semaphore/semaphore.yml
+              sem-trigger -p ce-kafka-http-server -b $SEMAPHORE_GIT_BRANCH -f .semaphore/semaphore.yml
               sem-trigger -p secret-registry -b $SEMAPHORE_GIT_BRANCH -f .semaphore/semaphore.yml
               sem-trigger -p confluent-cloud-plugins -b $SEMAPHORE_GIT_BRANCH -f .semaphore/semaphore.yml
               sem-trigger -p kafka-streams-examples -b $SEMAPHORE_GIT_BRANCH -f .semaphore/semaphore.yml
